@@ -1,11 +1,12 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
 
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -83,6 +84,8 @@ def main():
             if skip == 's':
                 with open(cache_file, "r") as f:
                     keypoints = json.load(f)
+            else:
+                keypoints = None
 
     if keypoints is None:
         selector = ManualCourtSelector(first_frame)
