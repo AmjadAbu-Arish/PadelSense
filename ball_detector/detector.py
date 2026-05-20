@@ -80,7 +80,9 @@ class TrackNetFusion:
                     # Assuming we get a valid coordinate: x_c, y_c
                     # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+                    idx = torch.argmax(heatmap[0, 0])
+                    y_c = int(idx) // w
+                    x_c = int(idx) % w
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -109,9 +111,12 @@ class BallTracker:
         # If TrackNet is used, get its predictions (dummy for now)
         tracknet_preds = self.tracknet.predict(frames) if self.tracknet else [None] * len(frames)
 
+        # Process frames in batches for YOLO inference performance
+        all_results = self.model(frames, half=False)
+
         for idx, frame in enumerate(frames):
             # Disable FP16 precision to prevent inference errors and improve performance
-            results = self.model(frame, half=False)[0]
+            results = all_results[idx]
             boxes = results.boxes
 
             best_score = -float('inf')
