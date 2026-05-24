@@ -15,7 +15,7 @@ def build_mini_court_points():
     svc_back  = 16.95
 
     # Swap X-axis mapping to correct flipping/mirroring
-    def rx(x): return int(p + ((full_w - x) / full_w) * w)
+    def rx(x): return int(p + (x / full_w) * w)
     def ry(y): return int(p + ((full_h - y) / full_h) * (MINI_H - 2 * MINI_PAD))
 
     # Our 12 points map to:
