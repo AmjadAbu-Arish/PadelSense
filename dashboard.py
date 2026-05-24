@@ -64,7 +64,19 @@ with col2:
 
         # Display an event log e.g. "14:02 - Valid Serve", "14:05 - Ball OUT - Hit Glass First"
         # Since we just have 'Decision' and 'Event_Type' we can combine them
-        df_events["Log"] = df_events["Timestamp"] + " - Event: " + df_events["Event_Type"] + " - Decision: " + df_events["Decision"].fillna("")
+        def create_log_entry(row):
+            ts = row['Timestamp']
+            ev = row['Event_Type']
+            dec = str(row['Decision']) if pd.notna(row['Decision']) and row['Decision'] != "" else ""
+            if ev == "player_hit" and dec == "Valid Service":
+                return f"{ts} - Valid Serve"
+            elif ev == "glass_hit" and dec == "OUT":
+                return f"{ts} - Ball OUT - Hit Glass First"
+            elif dec != "":
+                return f"{ts} - {dec} - {ev}"
+            else:
+                return f"{ts} - {ev}"
+        df_events["Log"] = df_events.apply(create_log_entry, axis=1)
 
         if not df_events.empty:
             st.dataframe(df_events[["Frame_Index", "Log"]], use_container_width=True, hide_index=True)

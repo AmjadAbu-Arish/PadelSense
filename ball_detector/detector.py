@@ -49,42 +49,40 @@ class TrackNetFusion:
         # Form sequence of 3 frames to form a 9-channel input to prevent motion blur and breaking motion tracking
         predictions = []
         num_frames = len(frames)
+        if num_frames == 0: return predictions
+
+        # Stack frames efficiently for batch processing
+        stacked_frames = []
         for i in range(num_frames):
-            # Maintain prev, curr, next, duplicating boundaries where necessary
-            prev_frame = frames[max(0, i - 1)]
-            curr_frame = frames[i]
-            next_frame = frames[min(num_frames - 1, i + 1)]
+            prev_f = frames[max(0, i-1)]
+            curr_f = frames[i]
+            next_f = frames[min(num_frames-1, i+1)]
+            stacked_frames.append(np.concatenate((prev_f, curr_f, next_f), axis=-1))
 
-            # Stack frames to create 9 channels: 3 channels (RGB) * 3 frames
-            # Expected input is a numpy array (H, W, 3) for each frame
-            # We transpose/reshape it to match PyTorch expectations (N, C, H, W)
-            # but to keep it simple, we prepare the stacked image as an array here
-            stacked_input = np.concatenate((prev_frame, curr_frame, next_frame), axis=-1)
+        # Convert to torch tensor, normalize, add batch dimension
+        # (assuming frame shape is H, W, 9)
+        batch_tensor = torch.from_numpy(np.array(stacked_frames)).permute(0, 3, 1, 2).float() / 255.0
+        batch_tensor = batch_tensor.to(self.device)
 
-            # Convert to torch tensor, normalize, add batch dimension
-            # (assuming frame shape is H, W, 9)
-            tensor_in = torch.from_numpy(stacked_input).permute(2, 0, 1).unsqueeze(0).float() / 255.0
-            tensor_in = tensor_in.to(self.device)
+        with torch.no_grad():
+            heatmaps = self.model(batch_tensor)
 
-            with torch.no_grad():
-                heatmap = self.model(tensor_in)
+        for i in range(num_frames):
+            heatmap = heatmaps[i]
+            if heatmap.max() > 0.5:
+                # Find argmax of the heatmap to locate the ball
+                _, h_out, w_out = heatmap.shape
+                flat_idx = torch.argmax(heatmap)
+                y_c, x_c = divmod(flat_idx.item(), w_out)
 
-                # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
-                # In TrackNet, the output is often a 2D heatmap
-                if heatmap.max() > 0.5: # Threshold
-                    # Just an example logic to extract [x1, y1, x2, y2]
-                    # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
-                    _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
-                    # Normalize back to frame dimensions
-                    frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
-                    bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
-                    predictions.append({1: bbox})
-                else:
-                    predictions.append(None)
+                # Normalize back to frame dimensions
+                frame_h, frame_w = frames[i].shape[:2]
+                x_scaled = int(x_c * frame_w / w_out)
+                y_scaled = int(y_c * frame_h / h_out)
+                bbox = [x_scaled - 5, y_scaled - 5, x_scaled + 5, y_scaled + 5]
+                predictions.append({1: bbox})
+            else:
+                predictions.append(None)
 
         return predictions
 
