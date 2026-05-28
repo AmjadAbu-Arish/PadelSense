@@ -6,6 +6,7 @@ from input_handler import (
 
 
 import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 
 def choose_video_file():
     input_dir = "input_videos"
