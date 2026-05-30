@@ -72,15 +72,17 @@ class TrackNetFusion:
                 # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
                 # In TrackNet, the output is often a 2D heatmap
                 if heatmap.max() > 0.5: # Threshold
-                    # Just an example logic to extract [x1, y1, x2, y2]
-                    # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
                     _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
+
+                    # Extract the spatial argmax
+                    hm_np = heatmap[0, 0].cpu().numpy()
+                    y_c_hm, x_c_hm = np.unravel_index(hm_np.argmax(), hm_np.shape)
+
                     # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+                    x_c = int((x_c_hm / w) * frame_w)
+                    y_c = int((y_c_hm / h) * frame_h)
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -109,11 +111,10 @@ class BallTracker:
         # If TrackNet is used, get its predictions (dummy for now)
         tracknet_preds = self.tracknet.predict(frames) if self.tracknet else [None] * len(frames)
 
-        for idx, frame in enumerate(frames):
-            # Disable FP16 precision to prevent inference errors and improve performance
-            results = self.model(frame, half=False)[0]
-            boxes = results.boxes
+        # Batch YOLO predictions
+        results_list = self.model(frames, half=False)
 
+        for idx, frame in enumerate(frames):
             best_score = -float('inf')
             best_box = None
             best_center = None
@@ -121,35 +122,38 @@ class BallTracker:
             # Predict max distance for this frame based on missed frames
             max_dist = self.config.max_prediction_step * (self.config.missed_prediction_boost ** missed_frames)
 
-            for box in boxes:
-                coords = box.xyxy[0].tolist()
-                conf = float(box.conf[0])
-
-                center_x = (coords[0] + coords[2]) / 2.0
-                center_y = (coords[1] + coords[3]) / 2.0
-
-                if prev_center is not None:
-                    dist = np.sqrt((center_x - prev_center[0])**2 + (center_y - prev_center[1])**2)
-                    # Normalize distance score (e.g. max score 1 when dist=0)
-                    dist_score = max(0, 1 - (dist / max(1, max_dist)))
-
-                    # Weighted scoring: Distance 0.78 vs Confidence 0.22
-                    score = (dist_score * 0.78) + (conf * 0.22)
-                else:
-                    score = conf
-
-                if score > best_score:
-                    best_score = score
-                    best_box = coords
-                    best_center = (center_x, center_y)
-
-            # TrackNet fusion logic
+            # TrackNet fusion logic: If TrackNet has a prediction, we prioritize it
             tn_pred = tracknet_preds[idx]
-            if tn_pred is not None:
-                # If TrackNet provides a prediction, fuse it with YOLO
-                # e.g., if YOLO confidence is low, trust TrackNet
-                # For this stub, we just pretend it might override YOLO if it existed
-                pass
+            if tn_pred is not None and 1 in tn_pred:
+                best_box = tn_pred[1]
+                best_center = ((best_box[0] + best_box[2]) / 2.0, (best_box[1] + best_box[3]) / 2.0)
+                best_score = 1.0 # Set a high score since we trust TrackNet
+            else:
+                # Disable FP16 precision to prevent inference errors and improve performance
+                results = results_list[idx]
+                boxes = results.boxes
+
+                for box in boxes:
+                    coords = box.xyxy[0].tolist()
+                    conf = float(box.conf[0])
+
+                    center_x = (coords[0] + coords[2]) / 2.0
+                    center_y = (coords[1] + coords[3]) / 2.0
+
+                    if prev_center is not None:
+                        dist = np.sqrt((center_x - prev_center[0])**2 + (center_y - prev_center[1])**2)
+                        # Normalize distance score (e.g. max score 1 when dist=0)
+                        dist_score = max(0, 1 - (dist / max(1, max_dist)))
+
+                        # Weighted scoring: Distance 0.78 vs Confidence 0.22
+                        score = (dist_score * 0.78) + (conf * 0.22)
+                    else:
+                        score = conf
+
+                    if score > best_score:
+                        best_score = score
+                        best_box = coords
+                        best_center = (center_x, center_y)
 
             # Match condition
             if best_box is not None and (prev_center is None or best_score > 0):

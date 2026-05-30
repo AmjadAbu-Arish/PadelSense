@@ -1,3 +1,6 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
@@ -285,6 +288,13 @@ def main():
         event_val = events[i]
         decision_val = decisions[i]
 
+        # Frame counter and Event Action Label
+        cv2.putText(frame, f"Frame: {i}", (20, height - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        action_label = f"Event: {event_val.upper()}"
+        if decision_val and decision_val != "None":
+            action_label += f" | Decision: {decision_val}"
+        cv2.putText(frame, action_label, (20, height - 50), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+
         if decision_val in ["IN", "OUT", "NET"]:
             decision_drawer.trigger(decision_val, frames=int(fps))
             # Replay marker logic: Draw a circle at the impact location
@@ -338,6 +348,32 @@ def main():
     heatmap_gen.generate(mini_court_positions, output_path=os.path.join("outputs", "heatmap.png"))
 
     print("Processing complete! Run 'streamlit run dashboard.py' to view the dashboard.")
+
+    import sys
+    if sys.stdin.isatty():
+        print("\nOpening Interactive Replay Viewer...")
+        print("Controls: [D] Next Frame | [A] Previous Frame | [Q] Quit")
+        cap_replay = cv2.VideoCapture(output_path)
+        if cap_replay.isOpened():
+            frames_replay = []
+            while True:
+                ret, frame = cap_replay.read()
+                if not ret:
+                    break
+                frames_replay.append(frame)
+            cap_replay.release()
+
+            idx = 0
+            while 0 <= idx < len(frames_replay):
+                cv2.imshow("PadelSense Replay", frames_replay[idx])
+                key = cv2.waitKey(0) & 0xFF
+                if key == ord('q'):
+                    break
+                elif key == ord('d'):
+                    idx = min(len(frames_replay) - 1, idx + 1)
+                elif key == ord('a'):
+                    idx = max(0, idx - 1)
+            cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
