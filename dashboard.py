@@ -25,7 +25,7 @@ df = load_data()
 col1, col2 = st.columns([1, 1])
 
 with col1:
-    st.subheader("Match Video")
+    st.subheader("Main Video Feed (YOLO/TrackNet & Mini-Court Overlays)")
     if os.path.exists(VIDEO_PATH):
         # Streamlit supports playing standard mp4/h264 natively
         st.video(VIDEO_PATH)
@@ -63,8 +63,26 @@ with col2:
         df_events["Timestamp"] = pd.to_datetime((df_events["Frame_Index"] / fps).astype(int), unit="s").dt.strftime("%M:%S")
 
         # Display an event log e.g. "14:02 - Valid Serve", "14:05 - Ball OUT - Hit Glass First"
-        # Since we just have 'Decision' and 'Event_Type' we can combine them
-        df_events["Log"] = df_events["Timestamp"] + " - Event: " + df_events["Event_Type"] + " - Decision: " + df_events["Decision"].fillna("")
+        # Format raw referee decisions into descriptive event log strings
+        def format_log(row):
+            event = row["Event_Type"]
+            decision = row["Decision"]
+            if event == "player_hit" and decision == "Valid Service":
+                return "Valid Serve"
+            elif decision == "OUT" and event in ["glass_hit", "fence_hit"]:
+                return "Ball OUT - Hit Glass/Fence First"
+            elif decision == "IN" and event in ["glass_hit", "fence_hit"]:
+                return "Ball IN - Hit Turf Then Glass/Fence"
+            elif decision == "OUT":
+                return "Ball OUT"
+            elif decision == "IN":
+                return "Ball IN"
+            elif decision == "NET":
+                return "NET"
+            else:
+                return f"Event: {event} - Decision: {decision}"
+
+        df_events["Log"] = df_events["Timestamp"] + " - " + df_events.apply(format_log, axis=1)
 
         if not df_events.empty:
             st.dataframe(df_events[["Frame_Index", "Log"]], use_container_width=True, hide_index=True)

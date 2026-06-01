@@ -71,16 +71,17 @@ class TrackNetFusion:
 
                 # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
                 # In TrackNet, the output is often a 2D heatmap
-                if heatmap.max() > 0.5: # Threshold
-                    # Just an example logic to extract [x1, y1, x2, y2]
-                    # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
-                    _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
+                heatmap_np = heatmap.cpu().numpy()[0, 0] # Assume shape (1, 1, H, W)
+                if heatmap_np.max() > 0.5: # Threshold
+                    # Get the peak (y, x) using spatial argmax
+                    y_c_hm, x_c_hm = np.unravel_index(np.argmax(heatmap_np), heatmap_np.shape)
+
                     # Normalize back to frame dimensions
+                    h, w = heatmap_np.shape
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+                    x_c = int((x_c_hm / w) * frame_w)
+                    y_c = int((y_c_hm / h) * frame_h)
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -109,9 +110,19 @@ class BallTracker:
         # If TrackNet is used, get its predictions (dummy for now)
         tracknet_preds = self.tracknet.predict(frames) if self.tracknet else [None] * len(frames)
 
+        # Improve YOLO inference performance via batch processing, but here we process per frame
+        # Batch inference is typically done via self.model(frames, half=False), but doing it in a loop
+        # is okay if we use generator or just process them as batches.
+        # Let's batch process the frames for YOLO to optimize the inference loop
+        batch_size = 16
+        yolo_results = []
+        for i in range(0, len(frames), batch_size):
+            batch = frames[i:i+batch_size]
+            results = self.model(batch, half=False)
+            yolo_results.extend(results)
+
         for idx, frame in enumerate(frames):
-            # Disable FP16 precision to prevent inference errors and improve performance
-            results = self.model(frame, half=False)[0]
+            results = yolo_results[idx]
             boxes = results.boxes
 
             best_score = -float('inf')
@@ -145,11 +156,11 @@ class BallTracker:
 
             # TrackNet fusion logic
             tn_pred = tracknet_preds[idx]
-            if tn_pred is not None:
-                # If TrackNet provides a prediction, fuse it with YOLO
-                # e.g., if YOLO confidence is low, trust TrackNet
-                # For this stub, we just pretend it might override YOLO if it existed
-                pass
+            if tn_pred is not None and 1 in tn_pred:
+                # Prioritize TrackNet bounding box extraction over YOLO for high-speed tracking
+                best_box = tn_pred[1]
+                best_center = ((best_box[0] + best_box[2]) / 2.0, (best_box[1] + best_box[3]) / 2.0)
+                best_score = 1.0 # Force override YOLO if any
 
             # Match condition
             if best_box is not None and (prev_center is None or best_score > 0):
