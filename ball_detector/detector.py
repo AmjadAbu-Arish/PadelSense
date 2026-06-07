@@ -49,6 +49,8 @@ class TrackNetFusion:
         # Form sequence of 3 frames to form a 9-channel input to prevent motion blur and breaking motion tracking
         predictions = []
         num_frames = len(frames)
+
+        batch_inputs = []
         for i in range(num_frames):
             # Maintain prev, curr, next, duplicating boundaries where necessary
             prev_frame = frames[max(0, i - 1)]
@@ -60,14 +62,23 @@ class TrackNetFusion:
             # We transpose/reshape it to match PyTorch expectations (N, C, H, W)
             # but to keep it simple, we prepare the stacked image as an array here
             stacked_input = np.concatenate((prev_frame, curr_frame, next_frame), axis=-1)
+            batch_inputs.append(stacked_input)
 
-            # Convert to torch tensor, normalize, add batch dimension
-            # (assuming frame shape is H, W, 9)
-            tensor_in = torch.from_numpy(stacked_input).permute(2, 0, 1).unsqueeze(0).float() / 255.0
-            tensor_in = tensor_in.to(self.device)
+        if not batch_inputs:
+            return predictions
 
-            with torch.no_grad():
-                heatmap = self.model(tensor_in)
+        # Convert to torch tensor, normalize
+        # (assuming frame shape is H, W, 9)
+        batch_tensor = torch.from_numpy(np.array(batch_inputs)).permute(0, 3, 1, 2).float() / 255.0
+        batch_tensor = batch_tensor.to(self.device)
+
+        # Batch inference optimization
+        with torch.no_grad():
+            heatmaps = self.model(batch_tensor)
+
+            for i in range(num_frames):
+                heatmap = heatmaps[i]
+                curr_frame = frames[i]
 
                 # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
                 # In TrackNet, the output is often a 2D heatmap
@@ -76,11 +87,20 @@ class TrackNetFusion:
                     # We get the peak (y, x)
                     # For simplicity, returning a simulated box since actual TrackNet weights are missing
                     # but doing it via actual tensor computation
-                    _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
+                    c, h, w = heatmap.shape
+
                     # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+
+                    # Compute spatial argmax
+                    max_idx = heatmap.view(-1).argmax()
+                    y_idx = max_idx // w
+                    x_idx = max_idx % w
+
+                    # Scale to original dimensions
+                    x_c = int(x_idx.item() * (frame_w / w))
+                    y_c = int(y_idx.item() * (frame_h / h))
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
