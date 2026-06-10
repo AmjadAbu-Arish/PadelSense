@@ -52,11 +52,12 @@ class RefereeEngine:
                         self._increment_score()
                         return "OUT"
                 self.last_bounce_in = True
+                self.hit_turf_first = True
                 return "IN"
             elif event == "glass_hit":
-                if getattr(self, 'last_bounce_in', False):
+                if getattr(self, 'hit_turf_first', False):
                     # Hit turf then glass = IN
-                    self.last_bounce_in = False
+                    self.hit_turf_first = False
                     return "IN"
                 else:
                     # Hit glass before turf = OUT
@@ -68,6 +69,9 @@ class RefereeEngine:
                 self.state = "Point-Over"
                 self._increment_score()
                 return "NET"
+            elif event == "player_hit":
+                # Reset turf flag for next shot
+                self.hit_turf_first = False
 
         elif self.state == "Point-Over":
             # Just a placeholder to wait for next service
