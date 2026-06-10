@@ -72,15 +72,22 @@ class TrackNetFusion:
                 # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
                 # In TrackNet, the output is often a 2D heatmap
                 if heatmap.max() > 0.5: # Threshold
-                    # Just an example logic to extract [x1, y1, x2, y2]
-                    # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
-                    _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
+                    # We get the peak (y, x) via spatial argmax
+                    b, c, h, w = heatmap.shape
+
+                    # Compute argmax
+                    flat_idx = torch.argmax(heatmap.view(-1))
+                    c_idx = (flat_idx // (h * w)) % c
+                    y_idx = (flat_idx // w) % h
+                    x_idx = flat_idx % w
+
                     # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+
+                    # Convert map coordinates to image coordinates
+                    x_c = (x_idx.item() / w) * frame_w
+                    y_c = (y_idx.item() / h) * frame_h
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
