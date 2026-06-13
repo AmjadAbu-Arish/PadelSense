@@ -9,7 +9,7 @@ class RefereeEngine:
             if event == "player_hit":
                 self.state = "In-Play"
                 self.serve_in_progress = True
-                return "Valid Service"
+                return "Valid Serve"
             if event == "bounce":
                 if getattr(self, 'serve_in_progress', False):
                     self.serve_in_progress = False
@@ -53,13 +53,13 @@ class RefereeEngine:
                         return "OUT"
                 self.last_bounce_in = True
                 return "IN"
-            elif event == "glass_hit":
+            elif event in ["glass_hit", "fence_hit"]:
                 if getattr(self, 'last_bounce_in', False):
-                    # Hit turf then glass = IN
+                    # Hit turf then glass/fence = IN
                     self.last_bounce_in = False
                     return "IN"
                 else:
-                    # Hit glass before turf = OUT
+                    # Hit glass/fence before turf = OUT
                     self.state = "Point-Over"
                     self._increment_score()
                     return "OUT"
@@ -74,7 +74,7 @@ class RefereeEngine:
             # Could reset state if new service is detected
             if event == "player_hit":
                 self.state = "In-Play"
-                return "Valid Service"
+                return "Valid Serve"
 
         return "None"
 

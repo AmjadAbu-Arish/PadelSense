@@ -72,15 +72,18 @@ class TrackNetFusion:
                 # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
                 # In TrackNet, the output is often a 2D heatmap
                 if heatmap.max() > 0.5: # Threshold
-                    # Just an example logic to extract [x1, y1, x2, y2]
-                    # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
+                    # Extract the spatial argmax of the heatmap
+                    # heatmap shape is (1, C, H, W). We take argmax over H and W.
+                    heatmap_np = heatmap[0, 0].cpu().numpy()
+                    y_idx, x_idx = np.unravel_index(heatmap_np.argmax(), heatmap_np.shape)
+
                     _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
-                    # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+
+                    # Normalize back to frame dimensions
+                    x_c = int(x_idx * (frame_w / w))
+                    y_c = int(y_idx * (frame_h / h))
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -145,11 +148,14 @@ class BallTracker:
 
             # TrackNet fusion logic
             tn_pred = tracknet_preds[idx]
-            if tn_pred is not None:
+            if tn_pred is not None and 1 in tn_pred:
                 # If TrackNet provides a prediction, fuse it with YOLO
                 # e.g., if YOLO confidence is low, trust TrackNet
-                # For this stub, we just pretend it might override YOLO if it existed
-                pass
+                # TrackNet prediction takes priority to handle high-speed tracking
+                best_box = tn_pred[1]
+                best_center = ((best_box[0] + best_box[2]) / 2.0, (best_box[1] + best_box[3]) / 2.0)
+                if best_score < 0.5:
+                    best_score = 1.0
 
             # Match condition
             if best_box is not None and (prev_center is None or best_score > 0):
