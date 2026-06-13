@@ -1,3 +1,6 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
@@ -138,9 +141,6 @@ def main():
     from mini_court.mini_court_mapper import map_to_mini_court
     from mini_court.draw_mini_court import draw_mini_court
 
-    # We map all positions to the mini court
-    mini_court_positions = map_to_mini_court(interpolated_positions, keypoints)
-
     print("Tracking players...")
     from player_detector.detector import PlayerTracker
     player_tracker = PlayerTracker(model_path="yolov8n.pt")
@@ -158,6 +158,11 @@ def main():
     from event_detector.event_classifier import classify_events
     events = classify_events(lstm_features_df)
 
+    # Z-Axis Fix: Only trigger court-position mapping during a bounce event
+    # We pass only the positions that correspond to a bounce.
+    bounce_positions = [pos if ev == "bounce" else {} for pos, ev in zip(interpolated_positions, events)]
+    mini_court_positions = map_to_mini_court(bounce_positions, keypoints)
+
     from analysis.speed_analysis import calculate_ball_speed
     speeds = calculate_ball_speed(mini_court_positions, fps=fps)
     if not speeds:
@@ -168,10 +173,7 @@ def main():
     ref_engine = RefereeEngine()
     decisions = []
 
-    # Z-Axis Fix: Only map position during a bounce to avoid out-of-bounds mapping for high balls
-    for i in range(len(frames)):
-        if events[i] != "bounce" and mini_court_positions:
-            mini_court_positions[i] = None
+    # Z-Axis mapping is already restricted to bounces
 
     for i in range(len(frames)):
         pos = mini_court_positions[i] if mini_court_positions else None
