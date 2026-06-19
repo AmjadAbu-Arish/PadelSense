@@ -1,11 +1,11 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
-
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -134,13 +134,6 @@ def main():
     print("Extracting LSTM features...")
     lstm_features_df = tracker.extract_lstm_features(interpolated_positions)
 
-    print("Mapping to mini court...")
-    from mini_court.mini_court_mapper import map_to_mini_court
-    from mini_court.draw_mini_court import draw_mini_court
-
-    # We map all positions to the mini court
-    mini_court_positions = map_to_mini_court(interpolated_positions, keypoints)
-
     print("Tracking players...")
     from player_detector.detector import PlayerTracker
     player_tracker = PlayerTracker(model_path="yolov8n.pt")
@@ -158,6 +151,14 @@ def main():
     from event_detector.event_classifier import classify_events
     events = classify_events(lstm_features_df)
 
+    print("Mapping to mini court...")
+    from mini_court.mini_court_mapper import map_to_mini_court
+    from mini_court.draw_mini_court import draw_mini_court
+
+    # Z-Axis Fix: Only map position during a bounce
+    bounce_positions = [{1: pos[1]} if event == "bounce" and 1 in pos else {} for pos, event in zip(interpolated_positions, events)]
+    mini_court_positions = map_to_mini_court(bounce_positions, keypoints)
+
     from analysis.speed_analysis import calculate_ball_speed
     speeds = calculate_ball_speed(mini_court_positions, fps=fps)
     if not speeds:
@@ -167,11 +168,6 @@ def main():
     from rule_engine.referee_engine import RefereeEngine
     ref_engine = RefereeEngine()
     decisions = []
-
-    # Z-Axis Fix: Only map position during a bounce to avoid out-of-bounds mapping for high balls
-    for i in range(len(frames)):
-        if events[i] != "bounce" and mini_court_positions:
-            mini_court_positions[i] = None
 
     for i in range(len(frames)):
         pos = mini_court_positions[i] if mini_court_positions else None
