@@ -1,11 +1,11 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
-
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -285,6 +285,14 @@ def main():
         event_val = events[i]
         decision_val = decisions[i]
 
+        # Draw frame counter
+        cv2.putText(frame, f"Frame: {i}", (20, height - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+
+        # Draw event label clearly if an event occurred
+        if event_val and event_val != "none":
+            cv2.putText(frame, f"ACTION: {event_val.upper()}", (width // 2 - 100, height - 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 165, 255), 3)
+
         if decision_val in ["IN", "OUT", "NET"]:
             decision_drawer.trigger(decision_val, frames=int(fps))
             # Replay marker logic: Draw a circle at the impact location
@@ -338,6 +346,28 @@ def main():
     heatmap_gen.generate(mini_court_positions, output_path=os.path.join("outputs", "heatmap.png"))
 
     print("Processing complete! Run 'streamlit run dashboard.py' to view the dashboard.")
+
+    print("\nInteractive Frame Viewer:")
+    print("Use 'a' to Rewind, 'd' to Forward, 'q' to Quit.")
+    has_gui = True
+    try:
+        cv2.namedWindow("Frame Viewer", cv2.WINDOW_NORMAL)
+    except cv2.error:
+        has_gui = False
+        print("GUI not available for frame viewer.")
+
+    if has_gui and len(frames) > 0:
+        idx = 0
+        while True:
+            cv2.imshow("Frame Viewer", frames[idx])
+            key = cv2.waitKey(0) & 0xFF
+            if key == ord('q'):
+                break
+            elif key == ord('a') and idx > 0:
+                idx -= 1
+            elif key == ord('d') and idx < len(frames) - 1:
+                idx += 1
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
