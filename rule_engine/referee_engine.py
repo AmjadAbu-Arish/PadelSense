@@ -32,7 +32,7 @@ class RefereeEngine:
                         in_x = (MINI_PAD < mx < MINI_W - MINI_PAD)
                         if in_y and in_x:
                             # It's an IN serve (approximately)
-                            return "IN"
+                            return "Valid Serve"
                         else:
                             self.state = "Point-Over"
                             self._increment_score()
