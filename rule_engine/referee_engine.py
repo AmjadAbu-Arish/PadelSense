@@ -41,7 +41,6 @@ class RefereeEngine:
 
         elif self.state == "In-Play":
             if event == "bounce":
-                self.last_bounce_in = False
                 # Check if out of bounds based on mapped_position
                 if mapped_position:
                     mx, my = mapped_position
