@@ -1,11 +1,11 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
-
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -169,9 +169,10 @@ def main():
     decisions = []
 
     # Z-Axis Fix: Only map position during a bounce to avoid out-of-bounds mapping for high balls
-    for i in range(len(frames)):
-        if events[i] != "bounce" and mini_court_positions:
-            mini_court_positions[i] = None
+    if mini_court_positions:
+        for i in range(len(frames)):
+            if events[i] != "bounce":
+                mini_court_positions[i] = None
 
     for i in range(len(frames)):
         pos = mini_court_positions[i] if mini_court_positions else None

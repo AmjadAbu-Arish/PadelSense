@@ -63,8 +63,30 @@ with col2:
         df_events["Timestamp"] = pd.to_datetime((df_events["Frame_Index"] / fps).astype(int), unit="s").dt.strftime("%M:%S")
 
         # Display an event log e.g. "14:02 - Valid Serve", "14:05 - Ball OUT - Hit Glass First"
-        # Since we just have 'Decision' and 'Event_Type' we can combine them
-        df_events["Log"] = df_events["Timestamp"] + " - Event: " + df_events["Event_Type"] + " - Decision: " + df_events["Decision"].fillna("")
+        def format_log(row):
+            event = row["Event_Type"]
+            decision = row["Decision"]
+            if event == "player_hit" and decision == "Valid Service":
+                return f"{row['Timestamp']} - Valid Serve"
+            elif event == "glass_hit" and decision == "OUT":
+                return f"{row['Timestamp']} - Ball OUT - Hit Glass First"
+            elif event == "bounce" and decision == "OUT":
+                return f"{row['Timestamp']} - Ball OUT - Out of Bounds"
+            elif event == "net_contact" and decision == "NET":
+                return f"{row['Timestamp']} - NET - Did not cross"
+            elif event == "bounce" and decision == "IN":
+                return f"{row['Timestamp']} - Bounce IN"
+            elif event == "glass_hit" and decision == "IN":
+                return f"{row['Timestamp']} - Glass Hit - IN (Hit turf first)"
+            elif decision and decision != "None":
+                return f"{row['Timestamp']} - Event: {event} - Decision: {decision}"
+            return f"{row['Timestamp']} - Event: {event}"
+
+        df_events["Log"] = df_events.apply(format_log, axis=1)
+
+        # Filter out boring events if needed or keep them.
+        # Let's keep only events that have a decision or are interesting
+        # df_events = df_events[df_events["Decision"].notna() & (df_events["Decision"] != "")]
 
         if not df_events.empty:
             st.dataframe(df_events[["Frame_Index", "Log"]], use_container_width=True, hide_index=True)
