@@ -64,7 +64,7 @@ with col2:
 
         # Display an event log e.g. "14:02 - Valid Serve", "14:05 - Ball OUT - Hit Glass First"
         # Since we just have 'Decision' and 'Event_Type' we can combine them
-        df_events["Log"] = df_events["Timestamp"] + " - Event: " + df_events["Event_Type"] + " - Decision: " + df_events["Decision"].fillna("")
+        df_events["Log"] = df_events.apply(lambda row: f"{row['Timestamp']} - {row['Decision']}" if pd.notna(row['Decision']) and row['Decision'] != '' else f"{row['Timestamp']} - {row['Event_Type']}", axis=1)
 
         if not df_events.empty:
             st.dataframe(df_events[["Frame_Index", "Log"]], use_container_width=True, hide_index=True)
