@@ -32,11 +32,11 @@ class RefereeEngine:
                         in_x = (MINI_PAD < mx < MINI_W - MINI_PAD)
                         if in_y and in_x:
                             # It's an IN serve (approximately)
-                            return "IN"
+                            return "Valid Serve"
                         else:
                             self.state = "Point-Over"
                             self._increment_score()
-                            return "OUT"
+                            return "Fault"
             return "None"
 
         elif self.state == "In-Play":
@@ -50,19 +50,19 @@ class RefereeEngine:
                     if mx < MINI_PAD or mx > MINI_W - MINI_PAD or my < MINI_PAD or my > MINI_H - MINI_PAD:
                         self.state = "Point-Over"
                         self._increment_score()
-                        return "OUT"
+                        return "Ball OUT"
                 self.last_bounce_in = True
-                return "IN"
+                return "Ball IN"
             elif event == "glass_hit":
                 if getattr(self, 'last_bounce_in', False):
                     # Hit turf then glass = IN
                     self.last_bounce_in = False
-                    return "IN"
+                    return "Ball IN"
                 else:
                     # Hit glass before turf = OUT
                     self.state = "Point-Over"
                     self._increment_score()
-                    return "OUT"
+                    return "Ball OUT - Hit Glass First"
             elif event == "net_contact":
                 # Assuming net_contact means it didn't cross
                 self.state = "Point-Over"

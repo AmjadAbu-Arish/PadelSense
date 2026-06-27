@@ -7,6 +7,8 @@ from input_handler import (
 
 import os
 
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 def choose_video_file():
     input_dir = "input_videos"
     if not os.path.exists(input_dir):
@@ -67,31 +69,39 @@ def main():
 
     # Check for cached keypoints
     video_hash = hashlib.md5(video_path.encode()).hexdigest()
+    # Support both the hashed config (preferred) and a generic fallback name if requested
     cache_file = f"court_config_{video_hash}.json"
+    fallback_cache_file = "court_config.json"
 
     keypoints = None
+    loaded_cache_file = None
     if os.path.exists(cache_file):
-        print(f"\nFound cached keypoints for this video ({cache_file}).")
+        loaded_cache_file = cache_file
+    elif os.path.exists(fallback_cache_file):
+        loaded_cache_file = fallback_cache_file
+
+    if loaded_cache_file:
+        print(f"\nFound cached keypoints for this video ({loaded_cache_file}).")
         # Headless mode automatic loading fallback
         import sys
         if not sys.stdin.isatty():
             print("Running in headless mode, automatically loading cached keypoints.")
-            with open(cache_file, "r") as f:
+            with open(loaded_cache_file, "r") as f:
                 keypoints = json.load(f)
         else:
             skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
             if skip == 's':
-                with open(cache_file, "r") as f:
+                with open(loaded_cache_file, "r") as f:
                     keypoints = json.load(f)
 
     if keypoints is None:
         selector = ManualCourtSelector(first_frame)
         keypoints = selector.select_keypoints()
-        # Save valid keypoints
+        # Save valid keypoints to the standard config filename specifically requested
         if len(keypoints) == 12:
-            with open(cache_file, "w") as f:
+            with open("court_config.json", "w") as f:
                 json.dump(keypoints, f)
-            print(f"Saved keypoints to cache: {cache_file}")
+            print(f"Saved keypoints to cache: court_config.json")
 
     if len(keypoints) == 0:
         print("\nNo keypoints selected. Proceeding without manual court calibration.")
@@ -168,7 +178,8 @@ def main():
     ref_engine = RefereeEngine()
     decisions = []
 
-    # Z-Axis Fix: Only map position during a bounce to avoid out-of-bounds mapping for high balls
+    # Z-Axis Fix: Only map position during a bounce event (lowest Y-coordinate in a trajectory arc) to avoid out-of-bounds mapping for high balls
+    # The event classifier sets "bounce" precisely at the lowest point inversion.
     for i in range(len(frames)):
         if events[i] != "bounce" and mini_court_positions:
             mini_court_positions[i] = None
