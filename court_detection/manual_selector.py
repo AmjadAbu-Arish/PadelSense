@@ -1,12 +1,17 @@
 import cv2
 import numpy as np
+import os
+import json
+import hashlib
+import sys
 
 class ManualCourtSelector:
-    def __init__(self, frame):
+    def __init__(self, frame, video_path=None):
         self.frame = frame.copy()
         self.original_frame = frame.copy()
         self.keypoints = []
         self.window_name = "Select 12 Court Keypoints"
+        self.video_path = video_path
         self.keypoint_names = [
             "Back Left Corner", "Service Line Left", "Net Left", "Service Line Left (Front)",
             "Front Left Corner", "Front Right Corner", "Service Line Right (Front)",
@@ -14,11 +19,39 @@ class ManualCourtSelector:
             "Center Service Line Back", "Center Service Line Front"
         ]
 
+    def get_keypoints(self):
+        if not self.video_path:
+            return self.select_keypoints()
+
+        video_hash = hashlib.md5(self.video_path.encode()).hexdigest()
+        cache_file = f"court_config_{video_hash}.json"
+
+        if os.path.exists(cache_file):
+            print(f"\nFound cached keypoints for this video ({cache_file}).")
+            if not sys.stdin.isatty():
+                print("Running in headless mode, automatically loading cached keypoints.")
+                with open(cache_file, "r") as f:
+                    return json.load(f)
+            else:
+                skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
+                if skip == 's':
+                    with open(cache_file, "r") as f:
+                        return json.load(f)
+
+        keypoints = self.select_keypoints()
+        if len(keypoints) == 12:
+            with open(cache_file, "w") as f:
+                json.dump(keypoints, f)
+            print(f"Saved keypoints to cache: {cache_file}")
+
+        return keypoints
+
     def select_keypoints(self):
         # Check if GUI support is available
         has_gui = True
         try:
-            cv2.namedWindow(self.window_name)
+            cv2.namedWindow(self.window_name, cv2.WINDOW_NORMAL)
+            cv2.setWindowProperty(self.window_name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
             cv2.setMouseCallback(self.window_name, self._mouse_callback)
         except cv2.error as e:
             has_gui = False
