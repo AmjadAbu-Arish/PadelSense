@@ -1,11 +1,11 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
-
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -65,33 +65,8 @@ def main():
         print("Failed to read the first frame.")
         return
 
-    # Check for cached keypoints
-    video_hash = hashlib.md5(video_path.encode()).hexdigest()
-    cache_file = f"court_config_{video_hash}.json"
-
-    keypoints = None
-    if os.path.exists(cache_file):
-        print(f"\nFound cached keypoints for this video ({cache_file}).")
-        # Headless mode automatic loading fallback
-        import sys
-        if not sys.stdin.isatty():
-            print("Running in headless mode, automatically loading cached keypoints.")
-            with open(cache_file, "r") as f:
-                keypoints = json.load(f)
-        else:
-            skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
-            if skip == 's':
-                with open(cache_file, "r") as f:
-                    keypoints = json.load(f)
-
-    if keypoints is None:
-        selector = ManualCourtSelector(first_frame)
-        keypoints = selector.select_keypoints()
-        # Save valid keypoints
-        if len(keypoints) == 12:
-            with open(cache_file, "w") as f:
-                json.dump(keypoints, f)
-            print(f"Saved keypoints to cache: {cache_file}")
+    selector = ManualCourtSelector(first_frame, video_path)
+    keypoints = selector.get_keypoints()
 
     if len(keypoints) == 0:
         print("\nNo keypoints selected. Proceeding without manual court calibration.")
@@ -134,13 +109,6 @@ def main():
     print("Extracting LSTM features...")
     lstm_features_df = tracker.extract_lstm_features(interpolated_positions)
 
-    print("Mapping to mini court...")
-    from mini_court.mini_court_mapper import map_to_mini_court
-    from mini_court.draw_mini_court import draw_mini_court
-
-    # We map all positions to the mini court
-    mini_court_positions = map_to_mini_court(interpolated_positions, keypoints)
-
     print("Tracking players...")
     from player_detector.detector import PlayerTracker
     player_tracker = PlayerTracker(model_path="yolov8n.pt")
@@ -158,6 +126,24 @@ def main():
     from event_detector.event_classifier import classify_events
     events = classify_events(lstm_features_df)
 
+    print("Mapping to mini court (Only on Bounces to fix Z-Axis issues)...")
+    from mini_court.mini_court_mapper import map_to_mini_court
+    from mini_court.draw_mini_court import draw_mini_court
+
+    # Get bounce frames logically where there is a trajectory inversion
+    bounce_frames = tracker.get_ball_shot_frames(interpolated_positions)
+
+    # Filter interpolated positions so only bounce frames are mapped
+    bounce_only_positions = []
+    for i in range(len(interpolated_positions)):
+        # Check both LSTM classifier and tracking trajectory to verify bounce
+        if i in bounce_frames or events[i] == "bounce":
+            bounce_only_positions.append(interpolated_positions[i])
+        else:
+            bounce_only_positions.append({})
+
+    mini_court_positions = map_to_mini_court(bounce_only_positions, keypoints)
+
     from analysis.speed_analysis import calculate_ball_speed
     speeds = calculate_ball_speed(mini_court_positions, fps=fps)
     if not speeds:
@@ -167,11 +153,6 @@ def main():
     from rule_engine.referee_engine import RefereeEngine
     ref_engine = RefereeEngine()
     decisions = []
-
-    # Z-Axis Fix: Only map position during a bounce to avoid out-of-bounds mapping for high balls
-    for i in range(len(frames)):
-        if events[i] != "bounce" and mini_court_positions:
-            mini_court_positions[i] = None
 
     for i in range(len(frames)):
         pos = mini_court_positions[i] if mini_court_positions else None

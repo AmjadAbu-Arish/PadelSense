@@ -49,38 +49,43 @@ class TrackNetFusion:
         # Form sequence of 3 frames to form a 9-channel input to prevent motion blur and breaking motion tracking
         predictions = []
         num_frames = len(frames)
+        # Process 3 consecutive overlapping frames (e.g., 0, 1, 2) rather than duplicating the boundary frame to prevent motion tracking issues
         for i in range(num_frames):
-            # Maintain prev, curr, next, duplicating boundaries where necessary
-            prev_frame = frames[max(0, i - 1)]
-            curr_frame = frames[i]
-            next_frame = frames[min(num_frames - 1, i + 1)]
+            if i == 0:
+                f1 = frames[0]
+                f2 = frames[1] if num_frames > 1 else frames[0]
+                f3 = frames[2] if num_frames > 2 else f2
+            elif i == num_frames - 1:
+                f1 = frames[i - 2] if i >= 2 else frames[0]
+                f2 = frames[i - 1] if i >= 1 else frames[0]
+                f3 = frames[i]
+            else:
+                f1 = frames[i - 1]
+                f2 = frames[i]
+                f3 = frames[i + 1]
 
             # Stack frames to create 9 channels: 3 channels (RGB) * 3 frames
-            # Expected input is a numpy array (H, W, 3) for each frame
-            # We transpose/reshape it to match PyTorch expectations (N, C, H, W)
-            # but to keep it simple, we prepare the stacked image as an array here
-            stacked_input = np.concatenate((prev_frame, curr_frame, next_frame), axis=-1)
+            stacked_input = np.concatenate((f1, f2, f3), axis=-1)
 
-            # Convert to torch tensor, normalize, add batch dimension
-            # (assuming frame shape is H, W, 9)
             tensor_in = torch.from_numpy(stacked_input).permute(2, 0, 1).unsqueeze(0).float() / 255.0
             tensor_in = tensor_in.to(self.device)
 
             with torch.no_grad():
                 heatmap = self.model(tensor_in)
 
-                # Simplified tracking logic: Find the argmax of the heatmap to locate the ball
-                # In TrackNet, the output is often a 2D heatmap
+                # Find the argmax of the heatmap to locate the ball
                 if heatmap.max() > 0.5: # Threshold
-                    # Just an example logic to extract [x1, y1, x2, y2]
-                    # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
-                    _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
+                    heatmap_np = heatmap.cpu().numpy()[0, 0] # assuming single channel heatmap output per batch
+                    y_c, x_c = np.unravel_index(np.argmax(heatmap_np), heatmap_np.shape)
+
                     # Normalize back to frame dimensions
+                    curr_frame = frames[i]
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+                    heatmap_h, heatmap_w = heatmap_np.shape
+
+                    x_c = int((x_c / heatmap_w) * frame_w)
+                    y_c = int((y_c / heatmap_h) * frame_h)
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -109,9 +114,17 @@ class BallTracker:
         # If TrackNet is used, get its predictions (dummy for now)
         tracknet_preds = self.tracknet.predict(frames) if self.tracknet else [None] * len(frames)
 
+        # Disable FP16 precision to prevent inference errors and improve performance
+        # Use batch processing for YOLO to improve performance
+        batch_size = 16
+        all_results = []
+        for i in range(0, len(frames), batch_size):
+            batch_frames = frames[i:i+batch_size]
+            batch_results = self.model(batch_frames, half=False, verbose=False)
+            all_results.extend(batch_results)
+
         for idx, frame in enumerate(frames):
-            # Disable FP16 precision to prevent inference errors and improve performance
-            results = self.model(frame, half=False)[0]
+            results = all_results[idx]
             boxes = results.boxes
 
             best_score = -float('inf')

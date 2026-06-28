@@ -10,7 +10,12 @@ class RefereeEngine:
                 self.state = "In-Play"
                 self.serve_in_progress = True
                 return "Valid Service"
+            return "None"
+
+        elif self.state == "In-Play":
             if event == "bounce":
+                self.last_bounce_in = False
+
                 if getattr(self, 'serve_in_progress', False):
                     self.serve_in_progress = False
                     if mapped_position:
@@ -31,17 +36,13 @@ class RefereeEngine:
                         in_y = (NET_Y < my < MINI_PAD + SVC_BACK_OFFSET) or (MINI_PAD + SVC_FRONT_OFFSET < my < NET_Y)
                         in_x = (MINI_PAD < mx < MINI_W - MINI_PAD)
                         if in_y and in_x:
-                            # It's an IN serve (approximately)
+                            self.last_bounce_in = True
                             return "IN"
                         else:
                             self.state = "Point-Over"
                             self._increment_score()
                             return "OUT"
-            return "None"
 
-        elif self.state == "In-Play":
-            if event == "bounce":
-                self.last_bounce_in = False
                 # Check if out of bounds based on mapped_position
                 if mapped_position:
                     mx, my = mapped_position
@@ -53,7 +54,7 @@ class RefereeEngine:
                         return "OUT"
                 self.last_bounce_in = True
                 return "IN"
-            elif event == "glass_hit":
+            elif event == "glass_hit" or event == "fence_hit":
                 if getattr(self, 'last_bounce_in', False):
                     # Hit turf then glass = IN
                     self.last_bounce_in = False
