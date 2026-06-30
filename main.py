@@ -1,11 +1,11 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
-
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -65,38 +65,8 @@ def main():
         print("Failed to read the first frame.")
         return
 
-    # Check for cached keypoints
-    video_hash = hashlib.md5(video_path.encode()).hexdigest()
-    cache_file = f"court_config_{video_hash}.json"
-
-    keypoints = None
-    if os.path.exists(cache_file):
-        print(f"\nFound cached keypoints for this video ({cache_file}).")
-        # Headless mode automatic loading fallback
-        import sys
-        if not sys.stdin.isatty():
-            print("Running in headless mode, automatically loading cached keypoints.")
-            with open(cache_file, "r") as f:
-                keypoints = json.load(f)
-        else:
-            skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
-            if skip == 's':
-                with open(cache_file, "r") as f:
-                    keypoints = json.load(f)
-
-    if keypoints is None:
-        selector = ManualCourtSelector(first_frame)
-        keypoints = selector.select_keypoints()
-        # Save valid keypoints
-        if len(keypoints) == 12:
-            with open(cache_file, "w") as f:
-                json.dump(keypoints, f)
-            print(f"Saved keypoints to cache: {cache_file}")
-
-    if len(keypoints) == 0:
-        print("\nNo keypoints selected. Proceeding without manual court calibration.")
-    elif len(keypoints) != 12:
-        print(f"\n{len(keypoints)} keypoints were selected (expected 12). Proceeding with available keypoints.")
+    from court_detection.manual_selector import get_court_keypoints
+    keypoints = get_court_keypoints(video_path, first_frame)
 
     # Reload video to read all frames
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -169,9 +139,10 @@ def main():
     decisions = []
 
     # Z-Axis Fix: Only map position during a bounce to avoid out-of-bounds mapping for high balls
-    for i in range(len(frames)):
-        if events[i] != "bounce" and mini_court_positions:
-            mini_court_positions[i] = None
+    if mini_court_positions:
+        for i in range(len(frames)):
+            if events[i] != "bounce":
+                mini_court_positions[i] = None
 
     for i in range(len(frames)):
         pos = mini_court_positions[i] if mini_court_positions else None

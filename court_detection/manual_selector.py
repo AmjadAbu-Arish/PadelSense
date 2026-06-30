@@ -1,5 +1,9 @@
 import cv2
 import numpy as np
+import os
+import json
+import hashlib
+import sys
 
 class ManualCourtSelector:
     def __init__(self, frame):
@@ -84,3 +88,35 @@ class ManualCourtSelector:
                 self.keypoints.append((x, y))
             else:
                 print("12 points already selected. Press 'Enter' to confirm or 'u' to undo.")
+
+def get_court_keypoints(video_path, first_frame):
+    video_hash = hashlib.md5(video_path.encode()).hexdigest()
+    cache_file = f"court_config_{video_hash}.json"
+
+    keypoints = None
+    if os.path.exists(cache_file):
+        print(f"\nFound cached keypoints for this video ({cache_file}).")
+        if not sys.stdin.isatty():
+            print("Running in headless mode, automatically loading cached keypoints.")
+            with open(cache_file, "r") as f:
+                keypoints = json.load(f)
+        else:
+            skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
+            if skip == 's':
+                with open(cache_file, "r") as f:
+                    keypoints = json.load(f)
+
+    if keypoints is None:
+        selector = ManualCourtSelector(first_frame)
+        keypoints = selector.select_keypoints()
+        if len(keypoints) == 12:
+            with open(cache_file, "w") as f:
+                json.dump(keypoints, f)
+            print(f"Saved keypoints to cache: {cache_file}")
+
+    if len(keypoints) == 0:
+        print("\nNo keypoints selected. Proceeding without manual court calibration.")
+    elif len(keypoints) != 12:
+        print(f"\n{len(keypoints)} keypoints were selected (expected 12). Proceeding with available keypoints.")
+
+    return keypoints
