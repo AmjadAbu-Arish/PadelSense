@@ -50,10 +50,20 @@ class TrackNetFusion:
         predictions = []
         num_frames = len(frames)
         for i in range(num_frames):
-            # Maintain prev, curr, next, duplicating boundaries where necessary
-            prev_frame = frames[max(0, i - 1)]
-            curr_frame = frames[i]
-            next_frame = frames[min(num_frames - 1, i + 1)]
+            # Maintain prev, curr, next, overlapping frames at boundaries to preserve motion
+            prev_idx = i - 1 if i > 0 else (0 if num_frames == 1 else i)
+            curr_idx = i
+            next_idx = i + 1 if i < num_frames - 1 else (i if num_frames == 1 else i)
+
+            # If at boundaries, make sure we use distinct frames if possible (e.g., 0, 1, 2)
+            if i == 0 and num_frames >= 3:
+                prev_idx, curr_idx, next_idx = 0, 1, 2
+            elif i == num_frames - 1 and num_frames >= 3:
+                prev_idx, curr_idx, next_idx = num_frames - 3, num_frames - 2, num_frames - 1
+
+            prev_frame = frames[prev_idx]
+            curr_frame = frames[curr_idx]
+            next_frame = frames[next_idx]
 
             # Stack frames to create 9 channels: 3 channels (RGB) * 3 frames
             # Expected input is a numpy array (H, W, 3) for each frame
@@ -74,13 +84,17 @@ class TrackNetFusion:
                 if heatmap.max() > 0.5: # Threshold
                     # Just an example logic to extract [x1, y1, x2, y2]
                     # We get the peak (y, x)
-                    # For simplicity, returning a simulated box since actual TrackNet weights are missing
-                    # but doing it via actual tensor computation
+                    idx = heatmap[0, 0].argmax().item()
                     _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
+
+                    y, x = np.unravel_index(idx, (h, w))
+
                     # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+
+                    x_c = int(x / w * frame_w)
+                    y_c = int(y / h * frame_h)
+
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -109,9 +123,12 @@ class BallTracker:
         # If TrackNet is used, get its predictions (dummy for now)
         tracknet_preds = self.tracknet.predict(frames) if self.tracknet else [None] * len(frames)
 
+        # Disable FP16 precision to prevent inference errors and improve performance
+        # Use batch processing for YOLO inference to improve performance
+        batch_results = self.model(frames, half=False, stream=False)
+
         for idx, frame in enumerate(frames):
-            # Disable FP16 precision to prevent inference errors and improve performance
-            results = self.model(frame, half=False)[0]
+            results = batch_results[idx]
             boxes = results.boxes
 
             best_score = -float('inf')
@@ -145,11 +162,12 @@ class BallTracker:
 
             # TrackNet fusion logic
             tn_pred = tracknet_preds[idx]
-            if tn_pred is not None:
+            if tn_pred is not None and 1 in tn_pred:
                 # If TrackNet provides a prediction, fuse it with YOLO
                 # e.g., if YOLO confidence is low, trust TrackNet
-                # For this stub, we just pretend it might override YOLO if it existed
-                pass
+                best_box = tn_pred[1]
+                best_center = ((best_box[0] + best_box[2]) / 2.0, (best_box[1] + best_box[3]) / 2.0)
+                best_score = 1.0  # Trust TrackNet heavily
 
             # Match condition
             if best_box is not None and (prev_center is None or best_score > 0):

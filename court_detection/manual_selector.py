@@ -1,10 +1,15 @@
 import cv2
 import numpy as np
+import os
+import json
+import hashlib
+import sys
 
 class ManualCourtSelector:
-    def __init__(self, frame):
+    def __init__(self, frame, video_path=None):
         self.frame = frame.copy()
         self.original_frame = frame.copy()
+        self.video_path = video_path
         self.keypoints = []
         self.window_name = "Select 12 Court Keypoints"
         self.keypoint_names = [
@@ -15,6 +20,22 @@ class ManualCourtSelector:
         ]
 
     def select_keypoints(self):
+        if self.video_path:
+            video_hash = hashlib.md5(self.video_path.encode()).hexdigest()
+            cache_file = f"court_config_{video_hash}.json"
+
+            if os.path.exists(cache_file):
+                print(f"\nFound cached keypoints for this video ({cache_file}).")
+                if not sys.stdin.isatty():
+                    print("Running in headless mode, automatically loading cached keypoints.")
+                    with open(cache_file, "r") as f:
+                        return json.load(f)
+                else:
+                    skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
+                    if skip == 's':
+                        with open(cache_file, "r") as f:
+                            return json.load(f)
+
         # Check if GUI support is available
         has_gui = True
         try:
@@ -76,6 +97,14 @@ class ManualCourtSelector:
                     print(f"Please select all 12 points. Currently selected: {len(self.keypoints)}")
 
         cv2.destroyWindow(self.window_name)
+
+        if self.video_path and len(self.keypoints) == 12:
+            video_hash = hashlib.md5(self.video_path.encode()).hexdigest()
+            cache_file = f"court_config_{video_hash}.json"
+            with open(cache_file, "w") as f:
+                json.dump(self.keypoints, f)
+            print(f"Saved keypoints to cache: {cache_file}")
+
         return self.keypoints
 
     def _mouse_callback(self, event, x, y, flags, param):

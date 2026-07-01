@@ -53,13 +53,13 @@ class RefereeEngine:
                         return "OUT"
                 self.last_bounce_in = True
                 return "IN"
-            elif event == "glass_hit":
+            elif event in ["glass_hit", "fence_hit"]:
                 if getattr(self, 'last_bounce_in', False):
-                    # Hit turf then glass = IN
+                    # Hit turf then Glass/Fence = IN
                     self.last_bounce_in = False
                     return "IN"
                 else:
-                    # Hit glass before turf = OUT
+                    # Hit Glass/Fence before turf = OUT
                     self.state = "Point-Over"
                     self._increment_score()
                     return "OUT"
