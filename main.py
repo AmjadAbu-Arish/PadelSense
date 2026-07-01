@@ -1,11 +1,12 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
 
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -65,33 +66,8 @@ def main():
         print("Failed to read the first frame.")
         return
 
-    # Check for cached keypoints
-    video_hash = hashlib.md5(video_path.encode()).hexdigest()
-    cache_file = f"court_config_{video_hash}.json"
-
-    keypoints = None
-    if os.path.exists(cache_file):
-        print(f"\nFound cached keypoints for this video ({cache_file}).")
-        # Headless mode automatic loading fallback
-        import sys
-        if not sys.stdin.isatty():
-            print("Running in headless mode, automatically loading cached keypoints.")
-            with open(cache_file, "r") as f:
-                keypoints = json.load(f)
-        else:
-            skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
-            if skip == 's':
-                with open(cache_file, "r") as f:
-                    keypoints = json.load(f)
-
-    if keypoints is None:
-        selector = ManualCourtSelector(first_frame)
-        keypoints = selector.select_keypoints()
-        # Save valid keypoints
-        if len(keypoints) == 12:
-            with open(cache_file, "w") as f:
-                json.dump(keypoints, f)
-            print(f"Saved keypoints to cache: {cache_file}")
+    selector = ManualCourtSelector(first_frame, video_path=video_path)
+    keypoints = selector.select_keypoints()
 
     if len(keypoints) == 0:
         print("\nNo keypoints selected. Proceeding without manual court calibration.")
@@ -285,6 +261,11 @@ def main():
         event_val = events[i]
         decision_val = decisions[i]
 
+        # Draw frame counter and event action labels
+        cv2.putText(frame, f"Frame: {i}", (10, height - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        if event_val and event_val != "none":
+            cv2.putText(frame, f"Action: {event_val.upper()}", (10, height - 50), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 165, 255), 2)
+
         if decision_val in ["IN", "OUT", "NET"]:
             decision_drawer.trigger(decision_val, frames=int(fps))
             # Replay marker logic: Draw a circle at the impact location
@@ -338,6 +319,42 @@ def main():
     heatmap_gen.generate(mini_court_positions, output_path=os.path.join("outputs", "heatmap.png"))
 
     print("Processing complete! Run 'streamlit run dashboard.py' to view the dashboard.")
+
+    # Interactive OpenCV frame-by-frame viewer (supporting forward/rewind via keyboard)
+    import sys
+    if sys.stdin.isatty():
+        try:
+            print("Opening interactive viewer. Press 'd' for next frame, 'a' for previous frame, 'q' to quit.")
+
+            # Reopen the output video for reading
+            cap_out = cv2.VideoCapture(output_path)
+            if cap_out.isOpened():
+                viewer_frames = []
+                while True:
+                    ret, v_frame = cap_out.read()
+                    if not ret:
+                        break
+                    viewer_frames.append(v_frame)
+
+                cap_out.release()
+
+                if viewer_frames:
+                    v_idx = 0
+                    cv2.namedWindow("Interactive Viewer", cv2.WINDOW_NORMAL)
+                    cv2.setWindowProperty("Interactive Viewer", cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+                    while True:
+                        cv2.imshow("Interactive Viewer", viewer_frames[v_idx])
+                        k = cv2.waitKey(0) & 0xFF
+                        if k == ord('q'):
+                            break
+                        elif k == ord('d'):
+                            v_idx = min(len(viewer_frames) - 1, v_idx + 1)
+                        elif k == ord('a'):
+                            v_idx = max(0, v_idx - 1)
+
+                    cv2.destroyWindow("Interactive Viewer")
+        except cv2.error:
+            print("OpenCV GUI not available, skipping interactive viewer.")
 
 
 if __name__ == "__main__":
