@@ -1,11 +1,12 @@
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+
 from input_handler import (
     DisplayConfig,
     InputHandlerRuntime,
     PreprocessingConfig,
 )
 
-
-import os
 
 def choose_video_file():
     input_dir = "input_videos"
@@ -66,32 +67,8 @@ def main():
         return
 
     # Check for cached keypoints
-    video_hash = hashlib.md5(video_path.encode()).hexdigest()
-    cache_file = f"court_config_{video_hash}.json"
-
-    keypoints = None
-    if os.path.exists(cache_file):
-        print(f"\nFound cached keypoints for this video ({cache_file}).")
-        # Headless mode automatic loading fallback
-        import sys
-        if not sys.stdin.isatty():
-            print("Running in headless mode, automatically loading cached keypoints.")
-            with open(cache_file, "r") as f:
-                keypoints = json.load(f)
-        else:
-            skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
-            if skip == 's':
-                with open(cache_file, "r") as f:
-                    keypoints = json.load(f)
-
-    if keypoints is None:
-        selector = ManualCourtSelector(first_frame)
-        keypoints = selector.select_keypoints()
-        # Save valid keypoints
-        if len(keypoints) == 12:
-            with open(cache_file, "w") as f:
-                json.dump(keypoints, f)
-            print(f"Saved keypoints to cache: {cache_file}")
+    from court_detection.manual_selector import CourtKeypointCache
+    keypoints = CourtKeypointCache.load_or_select_keypoints(video_path, first_frame)
 
     if len(keypoints) == 0:
         print("\nNo keypoints selected. Proceeding without manual court calibration.")
@@ -324,6 +301,19 @@ def main():
             cv2.putText(frame, f"ID: {p['id']} ({p['team']})", (px1, py1 - 10),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 0), 2)
 
+        # Add Frame Counter and explicit Action labels directly to the video overlay
+        cv2.putText(frame, f"Frame: {i}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+
+        if event_val and event_val != "none":
+            action_label = event_val.upper()
+            if action_label == "PLAYER_HIT":
+                action_label = "HIT"
+            elif action_label == "GLASS_HIT":
+                action_label = "GLASS"
+            elif action_label == "NET_CONTACT":
+                action_label = "NET"
+            cv2.putText(frame, f"ACTION: {action_label}", (10, 70), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 165, 255), 3)
+
         out.write(frame)
 
     out.release()
@@ -338,6 +328,41 @@ def main():
     heatmap_gen.generate(mini_court_positions, output_path=os.path.join("outputs", "heatmap.png"))
 
     print("Processing complete! Run 'streamlit run dashboard.py' to view the dashboard.")
+
+    # Interactive Viewer: OpenCV interactive player loop that allows frame-by-frame rewind/forward
+    # Only run if GUI is available
+    import sys
+    if sys.stdin.isatty():
+        print("Launching Interactive Viewer. Controls: [d] Forward | [a] Rewind | [q] Quit")
+        view_cap = cv2.VideoCapture(output_path)
+        if view_cap.isOpened():
+            cv2.namedWindow("Interactive Viewer", cv2.WINDOW_NORMAL)
+            cv2.setWindowProperty("Interactive Viewer", cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+
+            view_frames = []
+            while True:
+                ret, frame = view_cap.read()
+                if not ret:
+                    break
+                view_frames.append(frame)
+            view_cap.release()
+
+            if view_frames:
+                idx = 0
+                while True:
+                    display_frame = view_frames[idx].copy()
+                    cv2.putText(display_frame, "Controls: [D] Next | [A] Prev | [Q] Quit",
+                                (10, display_frame.shape[0] - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+                    cv2.imshow("Interactive Viewer", display_frame)
+
+                    key = cv2.waitKey(0) & 0xFF
+                    if key == ord('q') or key == ord('Q'):
+                        break
+                    elif key == ord('d') or key == ord('D'):
+                        idx = min(idx + 1, len(view_frames) - 1)
+                    elif key == ord('a') or key == ord('A'):
+                        idx = max(idx - 1, 0)
+            cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

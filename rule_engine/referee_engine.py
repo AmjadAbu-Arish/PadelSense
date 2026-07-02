@@ -76,7 +76,13 @@ class RefereeEngine:
                 self.state = "In-Play"
                 return "Valid Service"
 
-        return "None"
+            # If a new point starts with a bounce or hit in play without service
+            # Assuming just reset to service or play
+            if event == "bounce" and getattr(self, "serve_in_progress", False):
+                self.state = "Service"
+                self.serve_in_progress = False
+
+        return "none"
 
     def _increment_score(self):
         # Simply increment player 1 score for now to demonstrate UI
