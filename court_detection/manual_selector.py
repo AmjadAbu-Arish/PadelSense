@@ -1,6 +1,41 @@
 import cv2
 import numpy as np
 
+import os
+import sys
+import json
+import hashlib
+
+class CourtKeypointCache:
+    """JSON-based caching system for court keypoints."""
+
+    @staticmethod
+    def load_or_select_keypoints(video_path, first_frame):
+        video_hash = hashlib.md5(video_path.encode()).hexdigest()
+        cache_file = f"court_config_{video_hash}.json"
+
+        if os.path.exists(cache_file):
+            print(f"\nFound cached keypoints for this video ({cache_file}).")
+            if not sys.stdin.isatty():
+                print("Running in headless mode, automatically loading cached keypoints.")
+                with open(cache_file, "r") as f:
+                    return json.load(f)
+            else:
+                skip = input("Press [S] to Skip manual selection and use cached keypoints, or [Enter] to select new ones: ").strip().lower()
+                if skip == 's':
+                    with open(cache_file, "r") as f:
+                        return json.load(f)
+
+        selector = ManualCourtSelector(first_frame)
+        keypoints = selector.select_keypoints()
+
+        if len(keypoints) == 12:
+            with open(cache_file, "w") as f:
+                json.dump(keypoints, f)
+            print(f"Saved keypoints to cache: {cache_file}")
+
+        return keypoints
+
 class ManualCourtSelector:
     def __init__(self, frame):
         self.frame = frame.copy()
@@ -18,7 +53,8 @@ class ManualCourtSelector:
         # Check if GUI support is available
         has_gui = True
         try:
-            cv2.namedWindow(self.window_name)
+            cv2.namedWindow(self.window_name, cv2.WINDOW_NORMAL)
+            cv2.setWindowProperty(self.window_name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
             cv2.setMouseCallback(self.window_name, self._mouse_callback)
         except cv2.error as e:
             has_gui = False

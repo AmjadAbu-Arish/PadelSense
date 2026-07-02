@@ -63,8 +63,35 @@ with col2:
         df_events["Timestamp"] = pd.to_datetime((df_events["Frame_Index"] / fps).astype(int), unit="s").dt.strftime("%M:%S")
 
         # Display an event log e.g. "14:02 - Valid Serve", "14:05 - Ball OUT - Hit Glass First"
-        # Since we just have 'Decision' and 'Event_Type' we can combine them
-        df_events["Log"] = df_events["Timestamp"] + " - Event: " + df_events["Event_Type"] + " - Decision: " + df_events["Decision"].fillna("")
+        def format_event_log(row):
+            event = row['Event_Type']
+            decision = str(row['Decision']) if pd.notna(row['Decision']) else ""
+
+            if decision == "Valid Service" or event == "Valid Service":
+                return "Valid Serve"
+
+            if event == "bounce":
+                if decision == "OUT":
+                    return "Ball OUT"
+                elif decision == "IN":
+                    return "Ball IN"
+
+            if event == "glass_hit":
+                if decision == "OUT":
+                    return "Ball OUT - Hit Glass First"
+                else:
+                    return "Glass Hit"
+
+            if event == "net_contact" or decision == "NET":
+                return "Ball NET"
+
+            # Fallback
+            desc = f"Event: {event}"
+            if decision:
+                desc += f" - Decision: {decision}"
+            return desc
+
+        df_events["Log"] = df_events["Timestamp"] + " - " + df_events.apply(format_event_log, axis=1)
 
         if not df_events.empty:
             st.dataframe(df_events[["Frame_Index", "Log"]], use_container_width=True, hide_index=True)
