@@ -62,9 +62,29 @@ with col2:
         fps = 30.0 # Approximation for display if actual fps is unknown
         df_events["Timestamp"] = pd.to_datetime((df_events["Frame_Index"] / fps).astype(int), unit="s").dt.strftime("%M:%S")
 
-        # Display an event log e.g. "14:02 - Valid Serve", "14:05 - Ball OUT - Hit Glass First"
-        # Since we just have 'Decision' and 'Event_Type' we can combine them
-        df_events["Log"] = df_events["Timestamp"] + " - Event: " + df_events["Event_Type"] + " - Decision: " + df_events["Decision"].fillna("")
+        # Event log formatting map
+        event_map = {
+            "player_hit": "Valid Serve",
+            "bounce": "Ball IN",
+            "glass_hit": "Hit Glass",
+            "net_contact": "NET"
+        }
+
+        def format_log(row):
+            t = row["Timestamp"]
+            e = row["Event_Type"]
+            d = row["Decision"] if pd.notna(row["Decision"]) else ""
+
+            e_str = event_map.get(e, e)
+
+            if d == "OUT" and e == "glass_hit":
+                return f"{t} - Ball OUT - Hit Glass First"
+            elif d:
+                return f"{t} - {e_str} - {d}"
+            else:
+                return f"{t} - {e_str}"
+
+        df_events["Log"] = df_events.apply(format_log, axis=1)
 
         if not df_events.empty:
             st.dataframe(df_events[["Frame_Index", "Log"]], use_container_width=True, hide_index=True)
