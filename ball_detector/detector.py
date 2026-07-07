@@ -77,10 +77,11 @@ class TrackNetFusion:
                     # For simplicity, returning a simulated box since actual TrackNet weights are missing
                     # but doing it via actual tensor computation
                     _, _, h, w = heatmap.shape
-                    # Assuming we get a valid coordinate: x_c, y_c
                     # Normalize back to frame dimensions
                     frame_h, frame_w = curr_frame.shape[:2]
-                    x_c, y_c = frame_w // 2, frame_h // 2 # Placeholder for actual argmax extraction
+                    max_idx = np.unravel_index(np.argmax(heatmap.cpu().numpy()), heatmap.shape)
+                    y_c = int((max_idx[2] / heatmap.shape[2]) * frame_h)
+                    x_c = int((max_idx[3] / heatmap.shape[3]) * frame_w)
                     bbox = [x_c - 5, y_c - 5, x_c + 5, y_c + 5]
                     predictions.append({1: bbox})
                 else:
@@ -109,9 +110,11 @@ class BallTracker:
         # If TrackNet is used, get its predictions (dummy for now)
         tracknet_preds = self.tracknet.predict(frames) if self.tracknet else [None] * len(frames)
 
+        # Batch process frames to improve performance
+        results_list = self.model(frames, half=False, stream=False)
+
         for idx, frame in enumerate(frames):
-            # Disable FP16 precision to prevent inference errors and improve performance
-            results = self.model(frame, half=False)[0]
+            results = results_list[idx]
             boxes = results.boxes
 
             best_score = -float('inf')
@@ -146,10 +149,13 @@ class BallTracker:
             # TrackNet fusion logic
             tn_pred = tracknet_preds[idx]
             if tn_pred is not None:
-                # If TrackNet provides a prediction, fuse it with YOLO
-                # e.g., if YOLO confidence is low, trust TrackNet
-                # For this stub, we just pretend it might override YOLO if it existed
-                pass
+                # If TrackNet provides a prediction, trust it when YOLO has low confidence
+                if best_score < 0.5 or best_box is None:
+                    best_box = tn_pred[1]
+                    center_x = (best_box[0] + best_box[2]) / 2.0
+                    center_y = (best_box[1] + best_box[3]) / 2.0
+                    best_center = (center_x, center_y)
+                    best_score = 1.0 # High confidence for TrackNet prediction
 
             # Match condition
             if best_box is not None and (prev_center is None or best_score > 0):
